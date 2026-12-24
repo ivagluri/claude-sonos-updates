@@ -1,0 +1,16 @@
+{
+  "name": "sonos-updates",
+  "version": "0.1.0",
+  "description": "Spoken Claude Code updates on your Sonos speakers, for when you are on the couch instead of at the screen",
+  "author": {
+    "name": "ivagluri"
+  },
+  "license": "MIT",
+  "keywords": [
+    "sonos",
+    "voice",
+    "tts",
+    "notifications",
+    "macos"
+  ]
+}

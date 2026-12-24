@@ -1,0 +1,14 @@
+{
+  "name": "sonos-updates",
+  "description": "Spoken Claude Code updates on your Sonos speakers, for when you are on the couch instead of at the screen",
+  "owner": {
+    "name": "ivagluri"
+  },
+  "plugins": [
+    {
+      "name": "sonos-updates",
+      "source": "./",
+      "description": "Spoken Claude Code updates on your Sonos speakers, for when you are on the couch instead of at the screen"
+    }
+  ]
+}
