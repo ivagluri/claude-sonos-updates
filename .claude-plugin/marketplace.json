@@ -1,6 +1,6 @@
 {
   "name": "sonos-updates",
-  "description": "Spoken Claude Code updates on your Sonos speakers, for when you are on the couch instead of at the screen",
+  "description": "Spoken Claude Code updates on your Sonos speakers or your Mac, for when you are not looking at the screen",
   "owner": {
     "name": "ivagluri"
   },
@@ -8,7 +8,7 @@
     {
       "name": "sonos-updates",
       "source": "./",
-      "description": "Spoken Claude Code updates on your Sonos speakers, for when you are on the couch instead of at the screen"
+      "description": "Spoken Claude Code updates on your Sonos speakers or your Mac, for when you are not looking at the screen"
     }
   ]
 }

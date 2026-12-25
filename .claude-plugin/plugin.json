@@ -1,7 +1,7 @@
 {
   "name": "sonos-updates",
-  "version": "0.1.0",
-  "description": "Spoken Claude Code updates on your Sonos speakers, for when you are on the couch instead of at the screen",
+  "version": "0.2.0",
+  "description": "Spoken Claude Code updates on your Sonos speakers or your Mac, for when you are not looking at the screen",
   "author": {
     "name": "ivagluri"
   },

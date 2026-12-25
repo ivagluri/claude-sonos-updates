@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Speak short updates on a Sonos speaker, over the LAN, for one Claude session.
+"""Speak short updates on a Sonos speaker, over the LAN, or on this Mac, for one Claude session.
 
   speak.py on ROOM [--volume N] [--quiet]   turn updates on for this session (--quiet: no spoken confirmation)
-                                            ROOM is a room, several ("kitchen, living room"), or everywhere
+                                            ROOM is a room, several ("kitchen, living room"), everywhere
+                                            (all Sonos speakers), or mac (this computer's own sound)
   speak.py say "TEXT" [--dry-run]           speak in this session's room
   speak.py off | status | rooms             turn off, show state, rescan the network for speakers
   speak.py heard                            UserPromptSubmit hook: notes that the user just wrote
   speak.py waiting [--dry-run]              Notification hook: says that a prompt on screen is waiting
 
 Speaks with the Mac's own voice, and plays through the speaker's audioClip API, which mixes over whatever is on.
+On the Mac itself it plays with afplay, and needs no network or Sonos.
 Needs macOS and Python 3.9 or later, nothing else (ffmpeg is used if present). Problems print one line and exit 1.
 """
 import argparse, base64, concurrent.futures, fcntl, http.client, http.server, json, os, re, secrets, shutil
@@ -19,6 +21,8 @@ CACHE, LOCK, LOG = (os.path.join(HOME, n) for n in ('speakers.json', 'speaking.l
 KEY = '123e4567-e89b-12d3-a456-426655440000'   # public key that local Sonos integrations use
 PORT, IDLE_MINUTES, DEFAULT_VOLUME, MAX_CHARS = 1443, 60, 20, 600
 EVERYWHERE = ('everywhere', 'whole house', 'the whole house', 'all', 'all rooms', 'house')
+MAC = {'name': 'this Mac', 'id': 'mac', 'ip': None, 'clips': True}   # stands in the speaker list like any other room
+MAC_NAMES = r'((this|the|my) )?(mac|macbook|computer|laptop)'
 REPEAT_SECONDS, ASKED_SECONDS = 30, 120   # gaps before another waiting notice, and after Claude spoke a question itself
 TLS = ssl.create_default_context(); TLS.check_hostname = False; TLS.verify_mode = ssl.CERT_NONE   # speakers are self-signed
 
@@ -86,6 +90,7 @@ def match(room, names):
 
 
 def find(room):
+    if re.fullmatch(MAC_NAMES, room.lower().strip()): return MAC
     cache = read_json(CACHE, {}); hits = match(room, cache)
     if len(hits) == 1:
         s = speaker_info(cache[hits[0]])
@@ -205,13 +210,20 @@ def play(speakers, clip_file, length, volume, tell):
         do_HEAD = do_GET
         def log_message(self, *a): pass
 
-    me = my_ip(speakers[0]['ip']); server = http.server.ThreadingHTTPServer((me, 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    clip_request = {'name': 'Claude update', 'appId': 'local.claude.updates', 'volume': volume,
-                    'streamUrl': f'http://{me}:{server.server_port}{path}'}
+    sonos = [s for s in speakers if s['ip']]
+    if sonos:
+        me = my_ip(sonos[0]['ip']); server = http.server.ThreadingHTTPServer((me, 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        clip_request = {'name': 'Claude update', 'appId': 'local.claude.updates', 'volume': volume,
+                        'streamUrl': f'http://{me}:{server.server_port}{path}'}
     ready = threading.Barrier(len(speakers))   # connect to all first, so they start together
 
     def one(s):
+        if not s['ip']:
+            try: ready.wait(12)
+            except threading.BrokenBarrierError: pass
+            try: return play_here(clip_file, length, 100 if sonos else volume, lambda line: tell(s['name'], line))
+            except OSError as e: return tell(s['name'], str(e))
         try: ws = Socket(s['ip'])
         except (Problem, OSError, EOFError) as e: ws = None; tell(s['name'], str(e))
         try: ready.wait(12)
@@ -222,6 +234,26 @@ def play(speakers, clip_file, length, volume, tell):
         finally:
             if ws: ws.s.close()
     with concurrent.futures.ThreadPoolExecutor(len(speakers)) as pool: list(pool.map(one, speakers))
+
+
+def play_here(clip_file, length, volume, tell):
+    """Plays on the Mac's current sound output. The volume is a share of the Mac's own volume, which stays as it is."""
+    if mac_muted(): return tell("the Mac's sound is muted")
+    p = subprocess.Popen(['/usr/bin/afplay', '-v', str(volume / 100), clip_file], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try: failed = p.wait(0.5)
+    except subprocess.TimeoutExpired: failed = 0   # still playing, so it works
+    tell("the Mac couldn't play the clip" if failed else 'ok')
+    try: p.wait(length + 10)
+    except subprocess.TimeoutExpired: p.kill(); p.wait()
+
+
+def mac_muted():
+    """True only when sure: some outputs (HDMI, some audio interfaces) don't report a volume."""
+    try: out = subprocess.run(['/usr/bin/osascript', '-e', 'set v to (get volume settings)', '-e', '{output muted of v, output volume of v}'],
+                              capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError): return False
+    muted, _, level = out.strip().partition(', ')
+    return muted == 'true' or level == '0'
 
 
 def play_on(ws, player, clip_request, length, tell):
@@ -311,7 +343,7 @@ def heard():
     if not state: return
     if not str(event.get('prompt', '')).lstrip().startswith(('<task-notification', '<system-reminder', '<agent-message')):
         state['heard'] = time.time(); write_json(path, state)
-    print(f'Spoken Sonos updates are on for this session: {state["room"]}, {state["volume"]}%. '
+    print(f'Spoken updates are on for this session: {state["room"]}, {state["volume"]}%. '
           'Follow the sonos-updates:speak skill for when and how to speak.')
 
 
@@ -381,6 +413,7 @@ def main():
     if a.cmd == 'heard': return heard()
     if a.cmd == 'waiting': return waiting(a.dry_run)
     if a.cmd == 'rooms':
+        print(f'{MAC["name"]}  ok', flush=True)
         found = scan()
         if not found: raise Problem('no Sonos speakers found on this network')
         for s in sorted(found, key=lambda s: s['name']):
@@ -390,8 +423,9 @@ def main():
     if a.cmd == 'on':
         room = ' '.join(a.room); everywhere = room.lower().strip() in EVERYWHERE
         names = ', '.join(s['name'] for s in find_all(room)); room = 'everywhere' if everywhere else names
-        volume = a.volume if a.volume is not None else (state or {}).get('volume', DEFAULT_VOLUME) if (state or {}).get('room') == room else DEFAULT_VOLUME
-        volume = max(1, min(100, volume))
+        usual = 100 if room == MAC['name'] else DEFAULT_VOLUME   # on the Mac alone, 100 is the volume the user already set
+        volume = a.volume if a.volume is not None else (state or {}).get('volume', usual) if (state or {}).get('room') == room else usual
+        volume = max(1, min(100, volume)); os.makedirs(HOME, exist_ok=True)
         for f in os.listdir(HOME):
             old = os.path.join(HOME, f)
             if f.startswith('session-') and time.time() - os.path.getmtime(old) > 7 * 86400: os.remove(old)

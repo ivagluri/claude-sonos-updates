@@ -1,7 +1,7 @@
 # sonos-updates
 
-A Claude Code plugin that speaks short updates on your Sonos speakers. For when Claude is busy with a long job and you are
-on the couch, in bed or vacuuming, and don't want to keep checking a screen.
+A Claude Code plugin that speaks short updates on your Sonos speakers, or on the Mac itself. For when Claude is busy with a long
+job and you are on the couch, in bed or vacuuming, and don't want to keep checking a screen.
 
 > "The build is done, and all but two tests pass. The failures look like an old config file, so I'm fixing that now."
 
@@ -14,17 +14,19 @@ Say it in your own words, or use the command `/sonos-updates:speak bedroom`:
 
 - "Talk to me in the bedroom"
 - "Talk to me in the kitchen and living room", or "in the whole house"
+- "Talk to me on the Mac", for its own speakers or your headphones
 - "Louder", "quieter", "stop talking"
 
 It is off until you ask, and only covers the session you asked in. If you haven't written for an hour it goes quiet, in case
 you fell asleep, and starts again with your next message.
 
-Clips play over music, AirPlay or TV sound. What's playing dips and comes back by itself.
+Clips play over music, AirPlay or TV sound. What's playing dips and comes back by itself. On the Mac, clips play on top of other
+sound without the dip, at the Mac's own volume unless you ask for quieter.
 
 ## Requirements
 
-- A Mac, on the same network as the speakers. It uses the Mac's own voice.
-- Sonos speakers on the S2 system. S1 speakers, such as the first Play:5, can't play these clips.
+- A Mac. It uses the Mac's own voice.
+- For the speakers: Sonos on the S2 system, on the same network as the Mac. S1 speakers, such as the first Play:5, can't play these clips.
 - Python 3.9 or later (`python3`). Nothing to install with pip.
 - Optional: `ffmpeg`, for smaller mp3 clips. Without it, clips are sent as WAV.
 
@@ -41,7 +43,7 @@ Claude may ask permission before each update, which is no fun from the couch. To
 in `~/.claude/settings.json`, with your own user name:
 
 ```json
-"Bash(\"/Users/YOU/.claude/plugins/cache/sonos-updates/sonos-updates/0.1.0/skills/speak/speak.py\" *)"
+"Bash(\"/Users/YOU/.claude/plugins/cache/sonos-updates/sonos-updates/0.2.0/skills/speak/speak.py\" *)"
 ```
 
 The path contains the plugin's version, so it changes when you update.
@@ -66,7 +68,7 @@ are logged in on the Mac itself.
 ```sh
 cd skills/speak
 ./speak.py rooms
-./speak.py --session test on kitchen --volume 20
+./speak.py --session test on kitchen --volume 20   # or: on mac
 ./speak.py --session test say "Dinner is ready."
 ./speak.py --session test off
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Silent tests: a fake speaker on 127.0.0.1 stands in for the real ones."""
+"""Silent tests: a fake speaker on 127.0.0.1 stands in for the real ones, and nothing is played on this Mac."""
 import base64, contextlib, importlib.util, io, json, os, shutil, socket, ssl, struct, subprocess, sys, tempfile, threading, time
 import unittest, urllib.request
 from unittest import mock
@@ -83,6 +83,18 @@ class Rooms(Base):
         for room in ('attic', 'garage', 'kitchen, attic', '', ','):
             with self.assertRaises(speak.Problem, msg=room): speak.find_all(room)
 
+    def test_this_mac(self):
+        with mock.patch.object(speak, 'scan', side_effect=AssertionError('the Mac needs no scan')):
+            for room in ('mac', 'this Mac', 'My laptop', 'the computer'): self.assertEqual(speak.find_all(room), [speak.MAC], room)
+        self.assertEqual(self.names('mac, kitchen'), ['this Mac', 'Kitchen One']); self.assertNotIn('this Mac', self.names('everywhere'))
+
+    def test_turning_on(self):
+        shutil.rmtree(self.dir)   # as on a first run
+        for args, room, volume in ((['mac'], 'this Mac', 100), (['mac', '--volume', '40'], 'this Mac', 40), (['this', 'Mac'], 'this Mac', 40),
+                                   (['kitchen'], 'Kitchen One', 20), (['kitchen,', 'mac'], 'Kitchen One, this Mac', 20)):
+            with mock.patch('sys.argv', ['speak.py', '--session', 's', 'on', '--quiet', *args]), contextlib.redirect_stdout(io.StringIO()): speak.main()
+            state = speak.read_json(speak.state_path('s')); self.assertEqual((state['room'], state['volume']), (room, volume), args)
+
     def test_one_of_several_is_off(self):
         missing = []; self.assertEqual(self.names('kitchen, roam', missing), ['Kitchen One']); self.assertEqual(missing, ['roam'])
 
@@ -132,6 +144,28 @@ class Playing(Base):
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg not installed')
     def test_mp3_with_ffmpeg(self):
         self.play('one', ffmpeg=True); self.assertEqual(self.fake.fetched[0][0], 'audio/mpeg')
+
+    def play_with_mac(self, *others, muted=False, command='/usr/bin/true'):
+        real, self.ran, told = subprocess.Popen, [], {}
+        def popen(cmd, *a, **k):
+            if cmd[0] != '/usr/bin/afplay': return real(cmd, *a, **k)
+            self.ran.append(cmd); return real([command], *a, **k)
+        clip, length, _ = speak.render('The build is done.', self.dir)
+        with mock.patch.object(speak.subprocess, 'Popen', popen), mock.patch.object(speak, 'mac_muted', lambda: muted):
+            speak.play([speak.MAC, *({'name': i, 'id': i, 'ip': '127.0.0.1'} for i in others)], clip, length, 25, told.__setitem__)
+        return told
+
+    def test_mac_alone_uses_no_network(self):
+        with mock.patch.object(speak, 'my_ip', side_effect=OSError('no network')): self.assertEqual(self.play_with_mac(), {'this Mac': 'ok'})
+        self.assertEqual(self.ran[0][:3], ['/usr/bin/afplay', '-v', '0.25'])
+
+    def test_mac_with_sonos(self):
+        self.assertEqual(self.play_with_mac('one'), {'this Mac': 'ok', 'one': 'ok'})
+        self.assertEqual((self.ran[0][2], self.fake.fetched[0][2]), ('1.0', 25))
+
+    def test_mac_problems(self):
+        self.assertIn('muted', self.play_with_mac(muted=True)['this Mac']); self.assertEqual(self.ran, [])
+        self.assertIn("couldn't play", self.play_with_mac(command='/usr/bin/false')['this Mac'])
 
     def test_one_speaker_refuses(self):
         told = self.play('one', 'bad', 'two', ffmpeg=False)
