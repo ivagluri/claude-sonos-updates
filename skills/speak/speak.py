@@ -23,6 +23,7 @@ PORT, IDLE_MINUTES, DEFAULT_VOLUME, MAX_CHARS = 1443, 60, 20, 600
 EVERYWHERE = ('everywhere', 'whole house', 'the whole house', 'all', 'all rooms', 'house')
 MAC = {'name': 'this Mac', 'id': 'mac', 'ip': None, 'clips': True}   # stands in the speaker list like any other room
 MAC_NAMES = r'((this|the|my) )?(mac|macbook|computer|laptop)'
+FORGET_DAYS = 7   # a speaker not seen for this long is no longer expected to answer
 REPEAT_SECONDS, ASKED_SECONDS = 30, 120   # gaps before another waiting notice, and after Claude spoke a question itself
 TLS = ssl.create_default_context(); TLS.check_hostname = False; TLS.verify_mode = ssl.CERT_NONE   # speakers are self-signed
 
@@ -70,16 +71,27 @@ def my_ip(towards='8.8.8.8'):
         u.connect((towards, PORT)); return u.getsockname()[0]
 
 
-def scan():
-    net = my_ip().rsplit('.', 1)[0]
+def known():
+    """{name: {ip, clips, seen}} of speakers found lately, whether or not they answer now."""
+    return {n: s for n, s in read_json(CACHE, {}).items() if isinstance(s, dict) and time.time() - s['seen'] < FORGET_DAYS * 86400}
+
+
+def scan(wait=2):
+    """Speakers that answer now. Unknown addresses get `wait` seconds to connect. Known speakers get longer, as one can be slow
+    to answer the first time; if it still doesn't, it stays known."""
+    net, old = my_ip().rsplit('.', 1)[0], known(); expected = [s['ip'] for s in old.values()]
 
     def probe(ip):
-        try: socket.create_connection((ip, PORT), 1).close()
-        except OSError: return None
+        if ip not in expected:
+            try: socket.create_connection((ip, PORT), wait).close()
+            except OSError: return None
         return speaker_info(ip)
-    with concurrent.futures.ThreadPoolExecutor(128) as pool:
-        found = [s for s in pool.map(probe, [f'{net}.{i}' for i in range(1, 255)]) if s]
-    if found: write_json(CACHE, {s['name']: s['ip'] for s in found})
+    with concurrent.futures.ThreadPoolExecutor(128) as pool:   # (macOS allows a process 256 open files by default)
+        found = [s for s in pool.map(probe, dict.fromkeys(expected + [f'{net}.{i}' for i in range(1, 255)])) if s]
+    if found:
+        taken = [s['ip'] for s in found]   # an address that now answers to another name was renamed or reassigned
+        write_json(CACHE, {**{n: s for n, s in old.items() if s['ip'] not in taken},
+                           **{s['name']: {'ip': s['ip'], 'clips': s['clips'], 'seen': time.time()} for s in found}})
     return found
 
 
@@ -91,9 +103,9 @@ def match(room, names):
 
 def find(room):
     if re.fullmatch(MAC_NAMES, room.lower().strip()): return MAC
-    cache = read_json(CACHE, {}); hits = match(room, cache)
+    cache = known(); hits = match(room, cache)
     if len(hits) == 1:
-        s = speaker_info(cache[hits[0]])
+        s = speaker_info(cache[hits[0]]['ip'])
         if s and s['name'] == hits[0]: return usable(s)
     found = scan(); hits = match(room, [s['name'] for s in found])
     names = ', '.join(sorted(s['name'] for s in found)) or 'none'
@@ -104,10 +116,11 @@ def find(room):
 
 def find_all(rooms, missing=None):
     """Speakers for a room, a comma-separated list, or everywhere (every speaker that can play clips and is on now).
-    With a missing list, rooms of a list that can't be reached are put there instead of failing the others."""
+    With a missing list, rooms that can't be reached are put there instead of failing the others."""
     if rooms.lower().strip() in EVERYWHERE:
-        found = [s for s in scan() if s['clips']]   # always look: portable speakers come and go
+        found = [s for s in scan(2 if missing is None else 1) if s['clips']]   # always look: portable speakers come and go
         if not found: raise Problem('no speaker that can play spoken clips was found')
+        if missing is not None: missing += [n for n, s in known().items() if s['clips'] and n not in [f['name'] for f in found]]
         return found
     found, problems = {}, []
     for room in filter(str.strip, rooms.split(',')):

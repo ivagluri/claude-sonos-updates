@@ -43,7 +43,7 @@ Claude may ask permission before each update, which is no fun from the couch. To
 in `~/.claude/settings.json`, with your own user name:
 
 ```json
-"Bash(\"/Users/YOU/.claude/plugins/cache/sonos-updates/sonos-updates/0.2.0/skills/speak/speak.py\" *)"
+"Bash(\"/Users/YOU/.claude/plugins/cache/sonos-updates/sonos-updates/0.2.1/skills/speak/speak.py\" *)"
 ```
 
 The path contains the plugin's version, so it changes when you update.

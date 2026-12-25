@@ -70,7 +70,7 @@ class Base(unittest.TestCase):
 
 class Rooms(Base):
     def setUp(self):
-        super().setUp(); p = mock.patch.object(speak, 'scan', lambda: ROOMS); p.start(); self.addCleanup(p.stop)
+        super().setUp(); p = mock.patch.object(speak, 'scan', lambda *a: ROOMS); p.start(); self.addCleanup(p.stop)
 
     def names(self, *a): return [s['name'] for s in speak.find_all(*a)]
 
@@ -97,6 +97,45 @@ class Rooms(Base):
 
     def test_one_of_several_is_off(self):
         missing = []; self.assertEqual(self.names('kitchen, roam', missing), ['Kitchen One']); self.assertEqual(missing, ['roam'])
+
+
+class Scanning(Base):
+    """A pretend network: {name: (ip, seconds it takes to answer)}."""
+    def setUp(self):
+        super().setUp(); self.net = {}
+        def connect(address, timeout):
+            if not any(ip == address[0] and delay < timeout for ip, delay in self.net.values()): raise OSError
+            return mock.Mock()
+        def info(ip, timeout=4):
+            return next(({'name': n, 'id': n, 'ip': ip, 'clips': n != 'Garage'} for n, (i, delay) in self.net.items() if i == ip and delay < timeout), None)
+        for target, name, value in ((speak.socket, 'create_connection', connect), (speak, 'speaker_info', info), (speak, 'my_ip', lambda: '10.0.0.200')):
+            p = mock.patch.object(target, name, value); p.start(); self.addCleanup(p.stop)
+
+    def everywhere(self):
+        missing = []; return sorted(s['name'] for s in speak.find_all('everywhere', missing)), missing
+
+    def test_slow_speaker(self):
+        self.net = {'Bedroom': ('10.0.0.5', 0), 'Kitchen': ('10.0.0.9', 1.5), 'Garage': ('10.0.0.7', 0)}
+        self.assertEqual(self.everywhere(), (['Bedroom'], []))           # a quick look at an unknown address can miss it
+        self.assertEqual(len(speak.find_all('everywhere')), 2)           # turning updates on looks longer
+        self.net['Kitchen'] = ('10.0.0.9', 3); self.assertEqual(self.everywhere(), (['Bedroom', 'Kitchen'], []))   # and then it is known
+
+    def test_speaker_goes_and_comes_back(self):
+        self.net = {'Bedroom': ('10.0.0.5', 0), 'Roam': ('10.0.0.9', 0), 'Garage': ('10.0.0.7', 0)}; speak.scan()
+        roam = self.net.pop('Roam'); del self.net['Garage']
+        for _ in range(2): self.assertEqual(self.everywhere(), (['Bedroom'], ['Roam']))   # the Garage can't play clips, so isn't missed
+        self.net['Roam'] = roam; self.assertEqual(self.everywhere(), (['Bedroom', 'Roam'], []))
+        del self.net['Roam']; cache = speak.read_json(speak.CACHE); cache['Roam']['seen'] -= 8 * 86400; speak.write_json(speak.CACHE, cache)
+        self.assertEqual(self.everywhere(), (['Bedroom'], []))
+
+    def test_renamed_or_moved(self):
+        self.net = {'Bedroom': ('10.0.0.5', 0), 'Office': ('10.0.0.6', 0)}; speak.scan()
+        self.net = {'Guest Room': ('10.0.0.5', 0), 'Office': ('10.0.0.8', 0)}
+        self.assertEqual(self.everywhere(), (['Guest Room', 'Office'], [])); self.assertEqual(speak.find('office')['ip'], '10.0.0.8')
+
+    def test_speaker_list_of_an_older_version(self):
+        speak.write_json(speak.CACHE, {'Bedroom': '10.0.0.5'}); self.net = {'Bedroom': ('10.0.0.5', 0)}
+        self.assertEqual(speak.find('bedroom')['ip'], '10.0.0.5'); self.assertEqual(self.everywhere(), (['Bedroom'], []))
 
 
 class Hooks(Base):
