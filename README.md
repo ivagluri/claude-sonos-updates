@@ -48,8 +48,12 @@ in `~/.claude/settings.json`, with your own user name:
 
 The path contains the plugin's version, so it changes when you update.
 
-For a better voice, pick a Siri voice in System Settings > Accessibility > Spoken Content. It works over SSH too, as long as you
-are logged in on the Mac itself.
+The voice is the one your Mac uses for plain `say`. To hear it, run `say "Dinner is ready"` in Terminal. It can be a Siri voice
+without any setup, even if System Settings shows another one, such as Samantha. If you like what you hear, leave the setting alone.
+If it sounds robotic, try picking a Siri voice as the system voice in System Settings > Accessibility > Read & Speak (Spoken Content
+on older versions of macOS). Siri voices aren't listed by `say -v '?'`.
+
+It works over SSH too, as long as you are logged in on the Mac itself. Otherwise it uses Samantha.
 
 ## Good to know
 
