@@ -1,4 +1,4 @@
-# sonos-updates
+# claude-sonos-updates
 
 A Claude Code plugin that speaks short updates on your Sonos speakers, or on the Mac itself. For when Claude is busy with a long
 job and you are on the couch, in bed or vacuuming, and don't want to keep checking a screen.
@@ -35,7 +35,7 @@ No Sonos login or cloud account is needed.
 ## Install
 
 ```sh
-claude plugin marketplace add ivagluri/sonos-updates
+claude plugin marketplace add ivagluri/claude-sonos-updates
 claude plugin install sonos-updates@sonos-updates
 ```
 
